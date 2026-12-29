@@ -44,9 +44,9 @@
       "group": "Look",
       "icon": "grid_on",
       "type": "number",
-      "default": 160,
+      "default": 200,
       "min": 40,
-      "max": 400,
+      "max": 1000,
       "step": 10
     },
     {
