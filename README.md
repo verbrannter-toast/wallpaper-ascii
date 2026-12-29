@@ -14,7 +14,7 @@ sparse bright cells. It re-samples automatically whenever the wallpaper changes.
 ## How it works
 
 1. `ascii_helper.py` opens the wallpaper image, downsamples it to a character grid
-   (area average — the colour of a character is the colour of everything inside
+   (area average, the colour of a character is the colour of everything inside
    its cell) and prints one JSON object of RGB values on stdout. The process then
    exits; nothing is written to disk and nothing is fetched from the network.
    On JPEGs the decoder is asked for a reduced-resolution draft *before* any
@@ -24,7 +24,7 @@ sparse bright cells. It re-samples automatically whenever the wallpaper changes.
    One grid per (wallpaper, screen geometry); samples nothing asks for any more
    are pruned, so switching wallpapers or the resolution does not pile memory up.
 3. The widget maps each cell's luminance onto your character ramp and paints the
-   whole screen as **a single `Text` item** — never one item per character. In
+   whole screen as **a single `Text` item*, never one item per character. In
    original-colour mode the characters are grouped into colour runs (quantised to
    five bits per channel and merged across neighbouring cells), which keeps the
    rich-text document small. The font's glyph cache only ever holds the ramp's
@@ -43,7 +43,7 @@ layout each; the sampling itself runs once per wallpaper change and exits.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Columns | 160 | Character columns; rows follow the screen height, so this is the resolution knob (40–400). |
+| Columns | 200 | Character columns; rows follow the screen height, so this is the resolution knob (40–1000). |
 | Font | *(system monospace)* | Monospace font for the art. |
 | Characters | `@%#*+=-:. ` | The ramp from darkest to lightest. More characters, finer detail. |
 | Invert ramp | off | Bright areas get the dense characters instead of the dark ones. |
@@ -55,15 +55,6 @@ layout each; the sampling itself runs once per wallpaper change and exits.
 Settings changes take effect immediately (the plugin reloads itself); the art is
 re-sampled only when the wallpaper or the resolution actually changes.
 
-## Install
-
-Copy this folder to `~/.config/caelestia/plugins/wallpaper-ascii/`, enable it in
-Nexus → Plugins and grant its capabilities (`background`, `files:read`,
-`process`). Or contribute it to the community store: copy the folder into
-`plugins/` of [caelestia-kde-plugins](https://github.com/caelestia-kde-plugins)
-and open a pull request; it passes `scripts/validate.py` and
-`scripts/check_safety.py` as-is.
-
 ## Limits
 
 - Videos, animated wallpapers and GIFs have no stable frame to sample, so they
@@ -72,4 +63,4 @@ and open a pull request; it passes `scripts/validate.py` and
 - The art samples the whole image per screen. With a wallpaper that spans several
   monitors, each screen shows the complete picture rather than its slice.
 - The ramp's characters should exist in the chosen font; ASCII and the common
-  block characters (`█▓▒░`) are safe, anything exotic will show as tofu.
+  block characters (`█▓▒░`) are safe, anything exotic will probably look bad.
