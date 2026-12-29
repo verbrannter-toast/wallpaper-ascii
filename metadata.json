@@ -11,6 +11,10 @@
   },
   "license": "GPL-3.0-or-later",
   "icon": "short_text",
+  "mediaurl": "screenshot.jpg",
+  "screenshots": [
+    "screenshot.jpg"
+  ],
   "keywords": [
     "wallpaper",
     "ascii",
