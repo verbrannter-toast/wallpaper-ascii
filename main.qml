@@ -2,14 +2,9 @@ import QtQuick
 import Quickshell
 import "."
 
-// Wallpaper ASCII: samples the current wallpaper into a character grid and
-// paints it on the desktop. The service does the sampling and keeps the grids
-// in AsciiStore; AsciiWidget.qml - registered as a background widget in
-// metadata.json - renders them.
+// Wallpaper ASCII: draws the wallpaper as characters on the desktop.
+// AsciiService reads the settings; AsciiWidget.qml - registered as a
+// background widget in metadata.json - does the rendering.
 Scope {
-    id: root
-
-    AsciiService {
-        id: service
-    }
+    AsciiService {}
 }
