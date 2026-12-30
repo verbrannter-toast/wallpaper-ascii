@@ -37,7 +37,6 @@ Item {
         AsciiStore.colorMode = ["Original", "Mono", "1-bit"].includes(mode) ? mode : "Original";
         AsciiStore.monoColor = String(cfg.value("mono_color", ""));
         AsciiStore.threshold = root.intSetting("threshold", 50, 0, 100);
-        AsciiStore.hideWallpaper = root.boolSetting("hide_wallpaper", true);
     }
 
     // Two rows of twenty characters at pixelSize 100. Font metrics scale

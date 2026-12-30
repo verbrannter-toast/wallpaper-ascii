@@ -20,7 +20,6 @@ QtObject {
     property string colorMode: "Original"
     property string monoColor: ""
     property int threshold: 50
-    property bool hideWallpaper: true
 
     // ---- Font metrics, measured by AsciiService ----
     // Character width per font pixelSize unit, and line height per character

@@ -14,9 +14,9 @@ import "."
 //                   -> cells.frag: one averaged pixel per cell
 //                   -> ascii.frag: cell colour + glyph atlas -> screen
 //
-// The wallpaper layer is whatever the shell already draws (picture, GIF or
-// video), so nothing is decoded twice and the art cannot drift out of sync.
-// No JavaScript runs per frame.
+// The wallpaper layer is what the shell already draws, when it does, so
+// nothing is decoded twice. Otherwise see OwnWallpaper.qml. No JavaScript runs
+// per frame.
 Item {
     id: root
 
@@ -59,19 +59,41 @@ Item {
         return null;
     }
 
-    // Loaded asynchronously by the shell, and absent while the shell's
-    // wallpaper is turned off, so keep looking until it is there.
+    // With skwd (the default once it is installed) or Plasma as the wallpaper
+    // engine, the shell draws no wallpaper and we load our own copy.
+    readonly property bool useOwnCopy: !Config.background.wallpaperEnabled
+
+    readonly property string wallpaperPath: {
+        if (Config.background.perScreenWallpapers && root.screen) {
+            const own = Wallpapers.screenPaths?.[root.screen.name] ?? "";
+            if (own !== "")
+                return own;
+        }
+        return Wallpapers.actualCurrent || "";
+    }
+
+    OwnWallpaper {
+        id: ownWallpaper
+
+        anchors.fill: parent
+        path: root.useOwnCopy ? root.wallpaperPath : ""
+        fillMode: Config.background.wallpaperFillMode
+    }
+
+    readonly property Item textureSource: root.useOwnCopy ? ownWallpaper : root.wallpaperLayer
+
+    // Loaded asynchronously by the shell, so keep looking until it is there.
     Timer {
         interval: 500
         repeat: true
         triggeredOnStart: true
-        running: root.wallpaperLayer === null
+        running: !root.useOwnCopy && root.wallpaperLayer === null
         onTriggered: root.wallpaperLayer = root.findWallpaperLayer()
     }
 
     readonly property bool previewing: Wallpapers.previewing
     readonly property bool editingIcons: ContextMenuStore.editMode
-    readonly property bool shown: root.wallpaperLayer !== null && root.width > 0 && root.height > 0 && !root.previewing && !root.editingIcons
+    readonly property bool shown: (root.useOwnCopy ? ownWallpaper.ready : root.wallpaperLayer !== null) && root.width > 0 && root.height > 0 && !root.previewing && !root.editingIcons
 
     // ---- Pipeline ----------------------------------------------------------
 
@@ -81,12 +103,12 @@ Item {
         id: wallpaperTexture
 
         visible: false
-        sourceItem: root.shown ? root.wallpaperLayer : null
+        // Our own copy stays attached even while the art is off, or it would
+        // show up on the desktop.
+        sourceItem: root.shown || root.useOwnCopy ? root.textureSource : null
         sourceRect: Qt.rect(0, 0, root.cols * root.cellW, root.rows * root.cellH)
         textureSize: Qt.size(root.cols * 4, root.rows * 4)
-        // The opaque art covers the wallpaper anyway; do not draw it twice.
-        hideSource: root.shown && AsciiStore.hideWallpaper
-        live: true
+        hideSource: true
     }
 
     ShaderEffect {
@@ -171,7 +193,6 @@ Item {
         property real colorMode: AsciiStore.colorMode === "Mono" ? 1 : AsciiStore.colorMode === "1-bit" ? 2 : 0
         property real invertRamp: AsciiStore.invertRamp ? 1 : 0
         property real cut: AsciiStore.threshold / 100
-        property real opaqueBackground: AsciiStore.hideWallpaper ? 1 : 0
         property color monoColor: root.monoColor
         property color backgroundColor: Colours.palette.m3background
 
@@ -183,8 +204,8 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 48
-        visible: root.wallpaperLayer === null && !root.editingIcons && noteDelay.expired
-        text: qsTr("Wallpaper ASCII needs the shell's own wallpaper to be enabled.")
+        visible: !root.shown && !root.previewing && !root.editingIcons && noteDelay.expired
+        text: ownWallpaper.failed ? qsTr("Wallpaper ASCII cannot open this wallpaper.") : qsTr("Wallpaper ASCII is waiting for the wallpaper.")
         color: Colours.palette.m3onSurfaceVariant
         font.pixelSize: 13
         opacity: 0.85
