@@ -1,18 +1,22 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Window
+import Caelestia.Config
 import qs.services
 import "."
 
-// Desktop background widget: paints a sampled wallpaper grid as monospace
-// characters. Registered as a background widget in metadata.json with a low
-// z, so it sits above the wallpaper layer and below the desktop icons.
+// Desktop background widget: redraws the shell's wallpaper as monospace
+// characters, entirely on the GPU. It sits above the wallpaper layer and below
+// the desktop icons.
 //
-// The rendering is deliberately cheap: one Text item per screen (never one
-// item per character), a font whose glyph cache holds only the ramp's
-// characters, and no image of the wallpaper loaded into the scene at all -
-// the sampling happens in a helper process that exits after printing the
-// grid, and the grid itself is a few dozen kilobytes of numbers.
+//   wallpaper layer -> texture, 4x4 texels per cell
+//                   -> cells.frag: one averaged pixel per cell
+//                   -> ascii.frag: cell colour + glyph atlas -> screen
+//
+// The wallpaper layer is what the shell already draws, when it does, so
+// nothing is decoded twice. Otherwise see OwnWallpaper.qml. No JavaScript runs
+// per frame.
 Item {
     id: root
 
@@ -20,218 +24,200 @@ Item {
     property var screen
     property var background
 
-    // ---- What to show ------------------------------------------------------
+    // ---- Geometry ----------------------------------------------------------
 
-    readonly property string wallpaperPath: AsciiStore.screenWallpapers[root.screen?.name ?? ""] ?? ""
-    readonly property var dims: AsciiStore.gridFor(root.screen ?? null)
-    readonly property string gridKey: root.dims !== null && root.wallpaperPath !== "" ? AsciiStore.keyFor(root.wallpaperPath, root.dims.cols, root.dims.rows) : ""
-    readonly property var grid: {
-        // The revision bumps whenever the store's grids change; without it
-        // this binding would not re-run when a sample lands.
-        AsciiStore.revision;
-        root.gridKey === "" ? null : AsciiStore.grids[root.gridKey] ?? null;
-    }
+    readonly property int cols: Math.max(8, Math.min(1000, AsciiStore.columns))
+    readonly property real cellW: root.width / root.cols
+    readonly property real cellH: root.cellW * AsciiStore.cellAspect
+    readonly property int rows: root.cellH > 0 ? Math.max(1, Math.floor(root.height / root.cellH)) : 1
+    readonly property size grid: Qt.size(root.cols, root.rows)
 
-    // Font size that makes `cols` characters exactly fill the screen width.
-    // The service measured the font's character width per pixelSize unit, so
-    // this needs no further measuring; a tenth of a pixel of rounding never
-    // shows.
-    readonly property real fontSize: root.dims !== null && root.screen !== null && root.screen.width > 0 && AsciiStore.cellWidthFactor > 0 ? Math.round(root.screen.width / (root.dims.cols * AsciiStore.cellWidthFactor) * 10) / 10 : 0
+    readonly property var chars: Array.from(AsciiStore.ramp.length >= 2 ? AsciiStore.ramp : "@%#*+=-:. ")
 
-    readonly property string ramp: AsciiStore.ramp.length >= 2 ? AsciiStore.ramp : "@%#*+=-:. "
+    // ---- Colours -----------------------------------------------------------
 
     readonly property bool hasMonoColor: /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(AsciiStore.monoColor)
     readonly property color monoColor: root.hasMonoColor ? AsciiStore.monoColor : Colours.palette.m3onSurface
 
-    // The shell reveals a new wallpaper behind an animated shape mask; waiting
-    // for that to finish keeps the art from popping in half way through.
-    property bool settled: false
+    // ---- The wallpaper -----------------------------------------------------
+
+    // The shell's wallpaper layer: the sibling of our Loader that holds the
+    // wallpaper. The shell offers plugins no handle to it, so look for it.
+    property Item wallpaperLayer: null
+
+    function findWallpaperLayer(): Item {
+        const host = root.parent?.parent ?? null;
+        if (host === null)
+            return null;
+        for (const layer of host.children) {
+            for (const child of layer.children) {
+                // Wallpaper.qml is the only item with a desktopRect.
+                if (child.item && child.item.desktopRect !== undefined)
+                    return layer;
+            }
+        }
+        return null;
+    }
+
+    // With skwd (the default once it is installed) or Plasma as the wallpaper
+    // engine, the shell draws no wallpaper and we load our own copy.
+    readonly property bool useOwnCopy: !Config.background.wallpaperEnabled
+
+    readonly property string wallpaperPath: {
+        if (Config.background.perScreenWallpapers && root.screen) {
+            const own = Wallpapers.screenPaths?.[root.screen.name] ?? "";
+            if (own !== "")
+                return own;
+        }
+        return Wallpapers.actualCurrent || "";
+    }
+
+    OwnWallpaper {
+        id: ownWallpaper
+
+        anchors.fill: parent
+        path: root.useOwnCopy ? root.wallpaperPath : ""
+        fillMode: Config.background.wallpaperFillMode
+    }
+
+    readonly property Item textureSource: root.useOwnCopy ? ownWallpaper : root.wallpaperLayer
+
+    // Loaded asynchronously by the shell, so keep looking until it is there.
+    Timer {
+        interval: 500
+        repeat: true
+        triggeredOnStart: true
+        running: !root.useOwnCopy && root.wallpaperLayer === null
+        onTriggered: root.wallpaperLayer = root.findWallpaperLayer()
+    }
 
     readonly property bool previewing: Wallpapers.previewing
     readonly property bool editingIcons: ContextMenuStore.editMode
+    readonly property bool shown: (root.useOwnCopy ? ownWallpaper.ready : root.wallpaperLayer !== null) && root.width > 0 && root.height > 0 && !root.previewing && !root.editingIcons
 
-    readonly property bool shown: root.grid !== null && !root.previewing && !root.editingIcons && root.settled
+    // ---- Pipeline ----------------------------------------------------------
 
-    onWallpaperPathChanged: {
-        root.settled = false;
-        settleTimer.restart();
-    }
-    Component.onCompleted: settleTimer.restart()
+    // Only re-renders when the wallpaper layer changes: once for a still
+    // picture, once per video frame for a video.
+    ShaderEffectSource {
+        id: wallpaperTexture
 
-    Timer {
-        id: settleTimer
-
-        interval: 2600
-        onTriggered: root.settled = true
-    }
-
-    // A geometry change (resolution switch, hotplug) leaves the old sample
-    // keyed under the old grid; ask the service to resample instead of
-    // showing nothing for the new geometry.
-    onGridChanged: {
-        if (root.grid === null && root.wallpaperPath !== "")
-            refreshTimer.restart();
-    }
-    Timer {
-        id: refreshTimer
-
-        interval: 600
-        onTriggered: AsciiStore.requestRefresh()
+        visible: false
+        // Our own copy stays attached even while the art is off, or it would
+        // show up on the desktop.
+        sourceItem: root.shown || root.useOwnCopy ? root.textureSource : null
+        sourceRect: Qt.rect(0, 0, root.cols * root.cellW, root.rows * root.cellH)
+        textureSize: Qt.size(root.cols * 4, root.rows * 4)
+        hideSource: true
     }
 
-    // ---- Building the art --------------------------------------------------
+    ShaderEffect {
+        id: averager
 
-    // One flat list of channel values, row by row, straight from the helper.
-    function luminanceAt(rgb: var, index: int): real {
-        const p = index * 3;
-        return rgb[p] * 0.299 + rgb[p + 1] * 0.587 + rgb[p + 2] * 0.114;
+        width: root.cols
+        height: root.rows
+        blending: false
+
+        property var source: wallpaperTexture
+        property size grid: root.grid
+
+        fragmentShader: Qt.resolvedUrl("shaders/cells.frag.qsb")
     }
 
-    // The ramp character for a brightness: index 0 is the darkest, the last
-    // the lightest. Array.from keeps characters whole even when the ramp
-    // contains something outside the basic plane.
-    function rampCharAt(lum: real, chars: var): string {
-        const last = chars.length - 1;
-        let index = Math.round(lum * last / 255);
-        if (AsciiStore.invertRamp)
-            index = last - index;
-        return chars[Math.max(0, Math.min(last, index))];
+    ShaderEffectSource {
+        id: cellTexture
+
+        visible: false
+        sourceItem: averager
+        textureSize: root.grid
+        hideSource: true
+        smooth: false
+        live: true
     }
 
-    readonly property string artText: root.grid === null ? "" : root.buildText()
+    // The ramp, one character per cell, drawn once. Glyphs are laid out large
+    // and scaled down so fractional cell sizes stay exact.
+    Item {
+        id: atlasItem
 
-    function buildText(): string {
-        const grid = root.grid;
-        const cols = grid.w;
-        const rows = grid.h;
-        const rgb = grid.rgb;
-        const chars = Array.from(root.ramp);
-        const last = chars.length - 1;
-        const parts = [];
+        width: root.chars.length * root.cellW
+        height: root.cellH
 
-        if (AsciiStore.colorMode === "1-bit") {
-            // Two characters: everything at or above the cut is the light one.
-            const dark = AsciiStore.invertRamp ? chars[last] : chars[0];
-            const light = AsciiStore.invertRamp ? chars[0] : chars[last];
-            const cut = AsciiStore.threshold * 2.55;
-            for (let row = 0; row < rows; row++) {
-                let line = "";
-                for (let col = 0; col < cols; col++) {
-                    const lum = root.luminanceAt(rgb, row * cols + col);
-                    line += lum >= cut ? light : dark;
-                }
-                parts.push(row < rows - 1 ? line + "\n" : line);
-            }
-            return parts.join("");
-        }
+        Repeater {
+            model: root.chars
 
-        if (AsciiStore.colorMode === "Mono") {
-            // The full ramp, one colour for all of it.
-            for (let row = 0; row < rows; row++) {
-                let line = "";
-                for (let col = 0; col < cols; col++) {
-                    const lum = root.luminanceAt(rgb, row * cols + col);
-                    line += root.rampCharAt(lum, chars);
-                }
-                parts.push(row < rows - 1 ? line + "\n" : line);
-            }
-            return parts.join("");
-        }
+            Item {
+                id: slot
 
-        // Original: rich text, one colour run per stretch of near-equal
-        // colour. A run keeps growing while a cell's colour stays close to
-        // the run's (within a small distance per channel), which merges the
-        // noise of a photograph into a few dozen runs per screen instead of
-        // one tag per character; the drift inside a run is a few shades and
-        // invisible at character size. Spaces become &#160; so the monospace
-        // grid does not collapse, and the characters that mean something in
-        // HTML are escaped.
-        const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", " ": "&#160;" };
-        const tolerance = 24;
-        let runR = -1, runG = -1, runB = -1;
-        let run = "";
-        const flush = () => {
-            if (run === "")
-                return;
-            parts.push(`<font color="#${root.hex2(runR)}${root.hex2(runG)}${root.hex2(runB)}">${run}</font>`);
-            run = "";
-        };
-        for (let row = 0; row < rows; row++) {
-            for (let col = 0; col < cols; col++) {
-                const index = row * cols + col;
-                const p = index * 3;
-                const r = rgb[p];
-                const g = rgb[p + 1];
-                const b = rgb[p + 2];
-                const lum = r * 0.299 + g * 0.587 + b * 0.114;
-                const ch = root.rampCharAt(lum, chars);
-                const escaped = entities[ch] ?? ch;
-                const close = runR >= 0 && Math.abs(r - runR) + Math.abs(g - runG) + Math.abs(b - runB) <= tolerance;
-                if (close) {
-                    run += escaped;
-                } else {
-                    flush();
-                    runR = r;
-                    runG = g;
-                    runB = b;
-                    run = escaped;
+                required property string modelData
+                required property int index
+
+                x: slot.index * root.cellW
+                width: root.cellW
+                height: root.cellH
+                clip: true
+
+                Text {
+                    text: slot.modelData
+                    textFormat: Text.PlainText
+                    color: "white"
+                    font.family: AsciiStore.fontFamily !== "" ? AsciiStore.fontFamily : "monospace"
+                    font.pixelSize: 64
+                    transformOrigin: Item.TopLeft
+                    scale: AsciiStore.cellWidthFactor > 0 ? root.cellW / (64 * AsciiStore.cellWidthFactor) : 1
                 }
             }
-            flush();
-            parts.push(row < rows - 1 ? "<br/>" : "");
         }
-        return parts.join("");
     }
 
-    // Two hex digits of a channel value (the buckets are 4..252).
-    function hex2(value: int): string {
-        const hex = value.toString(16);
-        return hex.length < 2 ? `0${hex}` : hex;
+    ShaderEffectSource {
+        id: atlasTexture
+
+        visible: false
+        sourceItem: atlasItem
+        // One texel per physical screen pixel.
+        textureSize: Qt.size(Math.ceil(atlasItem.width * Screen.devicePixelRatio), Math.ceil(atlasItem.height * Screen.devicePixelRatio))
+        hideSource: true
     }
 
-    // ---- Painting ----------------------------------------------------------
-
-    // Opaque backdrop so the real wallpaper does not show through the gaps
-    // between characters. Off lets the wallpaper behind the gaps show - the
-    // shell's own when it draws one, otherwise whatever the desktop shows.
-    Rectangle {
-        id: backdrop
-
-        anchors.fill: parent
-        visible: root.shown && AsciiStore.hideWallpaper
-        color: Colours.palette.m3background
-    }
-
-    Text {
-        id: art
-
+    ShaderEffect {
         anchors.fill: parent
         visible: root.shown
-        font.family: AsciiStore.fontFamily !== "" ? AsciiStore.fontFamily : "monospace"
-        font.pixelSize: root.fontSize
-        // Only the original-colour mode needs rich text; plain text keeps
-        // spaces and is the cheaper layout.
-        textFormat: AsciiStore.colorMode === "Original" ? Text.RichText : Text.PlainText
-        text: root.artText
-        wrapMode: Text.NoWrap
-        horizontalAlignment: Text.AlignLeft
-        verticalAlignment: Text.AlignTop
-        // Used by Mono and 1-bit; Original colours every character itself.
-        color: root.monoColor
+
+        property var cells: cellTexture
+        property var atlas: atlasTexture
+        property size itemSize: Qt.size(width, height)
+        property size cellSize: Qt.size(root.cellW, root.cellH)
+        property size grid: root.grid
+        property real glyphCount: root.chars.length
+        property real colorMode: AsciiStore.colorMode === "Mono" ? 1 : AsciiStore.colorMode === "1-bit" ? 2 : 0
+        property real invertRamp: AsciiStore.invertRamp ? 1 : 0
+        property real cut: AsciiStore.threshold / 100
+        property color monoColor: root.monoColor
+        property color backgroundColor: Colours.palette.m3background
+
+        fragmentShader: Qt.resolvedUrl("shaders/ascii.frag.qsb")
     }
 
-    // A short reason the art is not showing, so a missing Pillow or an
-    // undecodable wallpaper does not leave a silently blank desktop.
+    // Say why nothing shows instead of leaving the desktop looking untouched.
     Text {
-        id: note
-
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 48
-        visible: !root.previewing && !root.editingIcons && root.grid === null && AsciiStore.message !== ""
-        text: AsciiStore.message
+        visible: !root.shown && !root.previewing && !root.editingIcons && noteDelay.expired
+        text: ownWallpaper.failed ? qsTr("Wallpaper ASCII cannot open this wallpaper.") : qsTr("Wallpaper ASCII is waiting for the wallpaper.")
         color: Colours.palette.m3onSurfaceVariant
         font.pixelSize: 13
         opacity: 0.85
+    }
+
+    Timer {
+        id: noteDelay
+
+        property bool expired: false
+
+        interval: 5000
+        running: true
+        onTriggered: expired = true
     }
 }

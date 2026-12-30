@@ -1,8 +1,8 @@
 {
   "id": "wallpaper-ascii",
   "name": "Wallpaper ASCII",
-  "description": "Renders the current wallpaper as monospace ASCII characters on the desktop. Resolution, character ramp and colour handling - original colours, one mono colour, or 1-bit - are configurable. A small Pillow helper downsamples the image once per wallpaper and exits; everything stays on this machine.",
-  "version": "0.1.0",
+  "description": "Renders the current wallpaper as monospace ASCII characters on the desktop, on the GPU. Resolution, character ramp and colour handling - original colours, one mono colour, or 1-bit - are configurable. Still images, GIFs and videos all work, at the wallpaper's own frame rate.",
+  "version": "0.2.1",
   "type": "quickshell",
   "category": "appearance",
   "author": {
@@ -26,8 +26,7 @@
   ],
   "capabilities": [
     "background",
-    "files:read",
-    "process"
+    "files:read"
   ],
   "shell-compat": {
     "min": "2.6.3"
@@ -79,15 +78,6 @@
       "icon": "invert_colors",
       "type": "toggle",
       "default": false
-    },
-    {
-      "id": "hide_wallpaper",
-      "label": "Hide wallpaper",
-      "description": "Paint an opaque background behind the characters. Off lets the real wallpaper show through the gaps between characters.",
-      "group": "Look",
-      "icon": "wallpaper",
-      "type": "toggle",
-      "default": true
     },
     {
       "id": "color_mode",

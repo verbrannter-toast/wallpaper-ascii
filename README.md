@@ -5,39 +5,47 @@ character cell of the art is one averaged patch of the wallpaper, tinted with th
 patch's own colour (or with one colour of your choice), so the desktop ends up
 looking like a terminal printout of the picture behind it.
 
+Still images, GIFs and videos all work: the art follows along frame by frame.
+
 ![The wallpaper as ASCII art](screenshot.jpg)
 
 The art follows the wallpaper: dark clouds become dense characters, the bright
 nebula core becomes the light end of the ramp, and individual stars survive as
-sparse bright cells. It re-samples automatically whenever the wallpaper changes.
+sparse bright cells. It re-samples automatically whenever the wallpaper changes,
+and for animated wallpapers it keeps sampling while they play.
 
 ## How it works
 
-1. `ascii_helper.py` opens the wallpaper image, downsamples it to a character grid
-   (area average, the colour of a character is the colour of everything inside
-   its cell) and prints one JSON object of RGB values on stdout. The process then
-   exits; nothing is written to disk and nothing is fetched from the network.
-   On JPEGs the decoder is asked for a reduced-resolution draft *before* any
-   pixels are loaded, so even a 12 000-pixel wallpaper never exists at full size
-   in memory.
-2. The plugin's service keeps the grids in a store shared with the desktop widget.
-   One grid per (wallpaper, screen geometry); samples nothing asks for any more
-   are pruned, so switching wallpapers or the resolution does not pile memory up.
-3. The widget maps each cell's luminance onto your character ramp and paints the
-   whole screen as **a single `Text` item*, never one item per character. In
-   original-colour mode the characters are grouped into colour runs (quantised to
-   five bits per channel and merged across neighbouring cells), which keeps the
-   rich-text document small. The font's glyph cache only ever holds the ramp's
-   characters, and no image of the wallpaper is loaded into the scene at all.
+The widget takes the wallpaper layer the shell is already drawing (picture, GIF
+or video) as a texture and turns it into characters with two small fragment
+shaders:
 
-Steady-state cost is a few hundred kilobytes per screen for the grids and one text
-layout each; the sampling itself runs once per wallpaper change and exits.
+1. `shaders/cells.frag` averages the wallpaper into one pixel per character cell.
+2. `shaders/ascii.frag` picks a character for each cell's brightness from a glyph
+   atlas and tints it.
+
+No helper process, no temporary files and no JavaScript per frame.
+
+Where the picture comes from depends on the shell's **Wallpaper engine** setting:
+
+- **Quickshell** - the shell draws the wallpaper and the widget reads that layer,
+  so nothing is decoded twice.
+- **skwd / Plasma** (also what **Auto** picks when skwd is installed) - the shell
+  cannot see that wallpaper, so the widget loads the file itself. Videos are then
+  decoded a second time and are not frame-synced with the real wallpaper.
 
 ## Requirements
 
 - Caelestia shell 2.6.3 or newer, with desktop widgets enabled.
-- `python3` and [Pillow](https://pypi.org/project/Pillow/) (`python3 -m pip install pillow`).
-  Without Pillow the art stays off and the desktop shows a short note saying why.
+
+## Building the shaders
+
+The compiled `.qsb` files are included. After editing a `.frag`, rebuild with Qt
+Shader Tools:
+
+```sh
+for f in shaders/*.frag; do qsb --qt6 -o "$f.qsb" "$f"; done
+```
 
 ## Settings
 
@@ -47,20 +55,29 @@ layout each; the sampling itself runs once per wallpaper change and exits.
 | Font | *(system monospace)* | Monospace font for the art. |
 | Characters | `@%#*+=-:. ` | The ramp from darkest to lightest. More characters, finer detail. |
 | Invert ramp | off | Bright areas get the dense characters instead of the dark ones. |
-| Hide wallpaper | on | Paints an opaque background behind the characters. Turn off to let the real wallpaper show through the gaps between characters. |
 | Color mode | Original | **Original** tints each character with the wallpaper's colour; **Mono** paints the whole ramp with one colour; **1-bit** keeps two characters and a brightness cut. |
 | Mono color | *(theme text colour)* | Hex colour for Mono and 1-bit, e.g. `#ff8800`. |
 | 1-bit cut | 50 | Brightness (0–100) at which 1-bit mode switches to the light character. |
 
-Settings changes take effect immediately (the plugin reloads itself); the art is
-re-sampled only when the wallpaper or the resolution actually changes.
+Settings changes take effect immediately (the plugin reloads itself).
+
+## Performance notes
+
+The work is done per screen pixel on the GPU, so the number of columns has little
+effect on cost.
+
+## Install
+
+Copy this folder to `~/.config/caelestia/plugins/wallpaper-ascii/`, enable it in
+Nexus → Plugins and grant its capabilities (`background`, `files:read`). Or contribute it to the community store: copy the folder into
+`plugins/` of [caelestia-kde-plugins](https://github.com/caelestia-kde-plugins)
+and open a pull request; it passes `scripts/validate.py` and
+`scripts/check_safety.py` as-is.
 
 ## Limits
 
-- Videos, animated wallpapers and GIFs have no stable frame to sample, so they
-  are left alone (the desktop shows its normal wallpaper instead). SVG wallpapers
-  are skipped as well — the helper cannot decode them.
-- The art samples the whole image per screen. With a wallpaper that spans several
-  monitors, each screen shows the complete picture rather than its slice.
+- The shell has no plugin API for the wallpaper layer, so the widget finds it in
+  the desktop window's item tree. A shell update that restructures that window
+  can break this.
 - The ramp's characters should exist in the chosen font; ASCII and the common
-  block characters (`█▓▒░`) are safe, anything exotic will probably look bad.
+  block characters (`█▓▒░`) are safe, anything exotic will show as tofu.
