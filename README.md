@@ -7,7 +7,7 @@ looking like a terminal printout of the picture behind it.
 
 Still images, GIFs and videos all work: the art follows along frame by frame.
 
-![The wallpaper as ASCII art](screenshot.jpg)
+https://github.com/user-attachments/assets/db5e7b41-066d-4f55-a161-800659f77a16
 
 The art follows the wallpaper: dark clouds become dense characters, the bright
 nebula core becomes the light end of the ramp, and individual stars survive as
