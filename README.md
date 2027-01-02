@@ -7,16 +7,9 @@ looking like a terminal printout of the picture behind it.
 
 Still images, GIFs and videos all work: the art follows along frame by frame.
 
-<<<<<<< HEAD
-[![Demo Video](https://github.com/user-attachments/assets/db5e7b41-066d-4f55-a161-800659f77a16)]
+![ASCII art demo video](demo.mp4)
 
-The art follows the wallpaper: dark clouds become dense characters, the bright
-nebula core becomes the light end of the ramp, and individual stars survive as
-sparse bright cells. It re-samples automatically whenever the wallpaper changes,
-and for animated wallpapers it keeps sampling while they play.
-=======
 ![ASCII art demo](screenshot.jpg)
->>>>>>> b1fce23 (v1.0.0)
 
 ## How it works
 
