@@ -16,9 +16,7 @@ layout(std140, binding = 0) uniform buf {
     float colorMode;    // 0 original, 1 mono, 2 one-bit
     float invertRamp;
     float cut;          // one-bit brightness cut, 0..1
-    float opaqueBackground;
     vec4 monoColor;
-    vec4 backgroundColor;
 };
 
 layout(binding = 1) uniform sampler2D cells;
@@ -28,11 +26,12 @@ void main()
 {
     vec2 pos = qt_TexCoord0 * itemSize;
     vec2 cell = floor(pos / cellSize);
-    vec4 back = opaqueBackground > 0.5 ? vec4(backgroundColor.rgb, 1.0) : vec4(0.0);
 
-    // The strip below the last full row is plain background.
+    // Gaps between glyphs stay transparent: the wallpaper shows through them
+    // while it is drawn behind the widget. hide_wallpaper hides it again for
+    // dark gaps; the plugin's own copy never renders here.
     if (cell.x >= grid.x || cell.y >= grid.y) {
-        fragColor = back * qt_Opacity;
+        fragColor = vec4(0.0);
         return;
     }
 
@@ -49,5 +48,5 @@ void main()
 
     vec3 ink = colorMode > 0.5 ? monoColor.rgb : color;
     // Premultiplied alpha, as the scene graph expects.
-    fragColor = (vec4(ink, 1.0) * coverage + back * (1.0 - coverage)) * qt_Opacity;
+    fragColor = vec4(ink * coverage, coverage) * qt_Opacity;
 }

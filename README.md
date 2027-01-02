@@ -7,12 +7,16 @@ looking like a terminal printout of the picture behind it.
 
 Still images, GIFs and videos all work: the art follows along frame by frame.
 
+<<<<<<< HEAD
 [![Demo Video](https://github.com/user-attachments/assets/db5e7b41-066d-4f55-a161-800659f77a16)]
 
 The art follows the wallpaper: dark clouds become dense characters, the bright
 nebula core becomes the light end of the ramp, and individual stars survive as
 sparse bright cells. It re-samples automatically whenever the wallpaper changes,
 and for animated wallpapers it keeps sampling while they play.
+=======
+![ASCII art demo](screenshot.jpg)
+>>>>>>> b1fce23 (v1.0.0)
 
 ## How it works
 
@@ -40,7 +44,10 @@ Where the picture comes from depends on the shell's **Wallpaper engine** setting
 
 ## Building the shaders
 
-The compiled `.qsb` files are included. After editing a `.frag`, rebuild with Qt
+The widget loads the compiled `.qsb` files. They are not part of a plugin
+branch: CI on `main` compiles every `.frag` with `pyside6-qsb --qt6`, and the
+index job commits the results next to `index.json`, so a branch picks them up
+when it merges `main`. Locally, after editing a `.frag`, rebuild with Qt
 Shader Tools:
 
 ```sh
@@ -55,6 +62,7 @@ for f in shaders/*.frag; do qsb --qt6 -o "$f.qsb" "$f"; done
 | Font | *(system monospace)* | Monospace font for the art. |
 | Characters | `@%#*+=-:. ` | The ramp from darkest to lightest. More characters, finer detail. |
 | Invert ramp | off | Bright areas get the dense characters instead of the dark ones. |
+| Hide wallpaper | off | Hides the wallpaper behind the glyphs, leaving dark gaps between characters; off shows the wallpaper through them. |
 | Color mode | Original | **Original** tints each character with the wallpaper's colour; **Mono** paints the whole ramp with one colour; **1-bit** keeps two characters and a brightness cut. |
 | Mono color | *(theme text colour)* | Hex colour for Mono and 1-bit, e.g. `#ff8800`. |
 | 1-bit cut | 50 | Brightness (0–100) at which 1-bit mode switches to the light character. |
@@ -64,15 +72,7 @@ Settings changes take effect immediately (the plugin reloads itself).
 ## Performance notes
 
 The work is done per screen pixel on the GPU, so the number of columns has little
-effect on cost.
-
-## Install
-
-Copy this folder to `~/.config/caelestia/plugins/wallpaper-ascii/`, enable it in
-Nexus → Plugins and grant its capabilities (`background`, `files:read`). Or contribute it to the community store: copy the folder into
-`plugins/` of [caelestia-kde-plugins](https://github.com/caelestia-kde-plugins)
-and open a pull request; it passes `scripts/validate.py` and
-`scripts/check_safety.py` as-is.
+effect on cost. iGPU performance hasn't been tested yet!
 
 ## Limits
 

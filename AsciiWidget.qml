@@ -83,12 +83,18 @@ Item {
     readonly property Item textureSource: root.useOwnCopy ? ownWallpaper : root.wallpaperLayer
 
     // Loaded asynchronously by the shell, so keep looking until it is there.
+    // If the shell rebuilds the background window it rebuilds this widget
+    // with it, so one search per widget lifetime is enough.
     Timer {
         interval: 500
         repeat: true
         triggeredOnStart: true
-        running: !root.useOwnCopy && root.wallpaperLayer === null
-        onTriggered: root.wallpaperLayer = root.findWallpaperLayer()
+        running: !root.useOwnCopy
+        onTriggered: {
+            const found = root.findWallpaperLayer();
+            if (found !== null && found !== root.wallpaperLayer)
+                root.wallpaperLayer = found;
+        }
     }
 
     readonly property bool previewing: Wallpapers.previewing
@@ -108,7 +114,11 @@ Item {
         sourceItem: root.shown || root.useOwnCopy ? root.textureSource : null
         sourceRect: Qt.rect(0, 0, root.cols * root.cellW, root.rows * root.cellH)
         textureSize: Qt.size(root.cols * 4, root.rows * 4)
-        hideSource: true
+        // With the shell's own layer, keep it drawing behind the widget so
+        // the wallpaper shows through the gaps between glyphs; hide_wallpaper
+        // hides it again for dark gaps. Our own copy must stay hidden, or it
+        // would appear on the desktop next to the art.
+        hideSource: root.useOwnCopy || AsciiStore.hideWallpaper
     }
 
     ShaderEffect {
@@ -132,7 +142,6 @@ Item {
         textureSize: root.grid
         hideSource: true
         smooth: false
-        live: true
     }
 
     // The ramp, one character per cell, drawn once. Glyphs are laid out large
@@ -194,7 +203,6 @@ Item {
         property real invertRamp: AsciiStore.invertRamp ? 1 : 0
         property real cut: AsciiStore.threshold / 100
         property color monoColor: root.monoColor
-        property color backgroundColor: Colours.palette.m3background
 
         fragmentShader: Qt.resolvedUrl("shaders/ascii.frag.qsb")
     }
