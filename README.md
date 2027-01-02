@@ -7,7 +7,7 @@ looking like a terminal printout of the picture behind it.
 
 Still images, GIFs and videos all work: the art follows along frame by frame.
 
-![ASCII art demo video](demo.mp4)
+https://github.com/user-attachments/assets/c8fd0757-5518-44f0-836d-3003c05ff59f
 
 ![ASCII art demo](screenshot.jpg)
 
